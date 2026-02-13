@@ -13,6 +13,23 @@ import { TwitterApi } from 'twitter-api-v2';
 import { readFile, stat } from 'fs/promises';
 import { resolve, basename } from 'path';
 
+// Check if Twitter API credentials are configured
+const hasCredentials = !!(process.env.TWITTER_API_KEY && 
+                          process.env.TWITTER_API_SECRET && 
+                          process.env.TWITTER_ACCESS_TOKEN && 
+                          process.env.TWITTER_ACCESS_SECRET);
+
+// Twitter API client setup - defer initialization if credentials missing
+let client: TwitterApi | null = null;
+if (hasCredentials) {
+  client = new TwitterApi({
+    appKey: process.env.TWITTER_API_KEY!,
+    appSecret: process.env.TWITTER_API_SECRET!,
+    accessToken: process.env.TWITTER_ACCESS_TOKEN!,
+    accessSecret: process.env.TWITTER_ACCESS_SECRET!,
+  });
+}
+
 // Helper function to upload media with validation
 async function uploadImage(client: TwitterApi, imagePath: string): Promise<string> {
   // Sanitize path to prevent directory traversal
@@ -150,14 +167,6 @@ async function withRateLimit<T>(endpoint: 'home' | 'tweet' | 'reply' | 'delete',
   }
 }
 
-// Twitter API client setup
-const client = new TwitterApi({
-  appKey: process.env.TWITTER_API_KEY ?? '',
-  appSecret: process.env.TWITTER_API_SECRET ?? '',
-  accessToken: process.env.TWITTER_ACCESS_TOKEN ?? '',
-  accessSecret: process.env.TWITTER_ACCESS_SECRET ?? '',
-});
-
 class XMcpServer {
   private server: Server;
 
@@ -271,6 +280,14 @@ class XMcpServer {
     }));
 
     this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      // Check if credentials are configured
+      if (!hasCredentials || !client) {
+        throw new McpError(
+          ErrorCode.InvalidRequest,
+          'Twitter API credentials not configured. Please set the following environment variables: TWITTER_API_KEY, TWITTER_API_SECRET, TWITTER_ACCESS_TOKEN, TWITTER_ACCESS_SECRET'
+        );
+      }
+
       try {
         switch (request.params.name) {
           case 'get_home_timeline': {
